@@ -85,27 +85,33 @@ export default function GoogleSignInButton({
       theme,
       size: compact ? 'medium' : 'large',
       text: compact ? 'signin' : 'continue_with',
-      shape: 'pill',
+      shape: 'rectangular',
       width: compact ? 180 : 280,
     });
   }, [googleClientId, scriptReady, theme, compact, signInWithGoogleCredential, onSuccess]);
 
   if (!configLoaded) {
     return (
-      <div className="h-10 w-48 rounded-full border border-rule/60 animate-pulse bg-black/5" />
+      <div className="h-10 w-48 border border-ink/20 animate-pulse bg-putty/70" />
     );
   }
 
   if (!googleClientId) {
     if (compact) return null;
     return (
-      <div className="rounded-2xl border border-rule p-5 text-sm space-y-2">
-        <p className="mono text-[10px] uppercase tracking-[.22em] text-cobalt-light">
-          Google Sign-In not configured
+      <div className="border border-ink/25 bg-bone p-5 text-sm space-y-2.5">
+        <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-signal font-medium">
+          [ NOTICE // GOOGLE SIGN-IN NOT CONFIGURED ]
         </p>
-        <p className="text-fog leading-relaxed">
-          Set <code className="mono text-xs px-1.5 py-0.5 rounded bg-white/10">GOOGLE_CLIENT_ID</code> on
-          the backend (or <code className="mono text-xs px-1.5 py-0.5 rounded bg-white/10">VITE_GOOGLE_CLIENT_ID</code>{' '}
+        <p className="text-ink/80 leading-relaxed">
+          Set{' '}
+          <code className="font-mono text-xs px-1.5 py-0.5 border border-ink/20 bg-putty text-ink">
+            GOOGLE_CLIENT_ID
+          </code>{' '}
+          on the backend (or{' '}
+          <code className="font-mono text-xs px-1.5 py-0.5 border border-ink/20 bg-putty text-ink">
+            VITE_GOOGLE_CLIENT_ID
+          </code>{' '}
           at build time) to enable Google Account authentication.
         </p>
       </div>
@@ -119,7 +125,7 @@ export default function GoogleSignInButton({
         className={signingIn ? 'opacity-60 pointer-events-none' : ''}
       />
       {!scriptReady && (
-        <span className="mono text-[10px] uppercase tracking-[.2em] text-fog">
+        <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-ink/75">
           Loading Google Sign-In…
         </span>
       )}

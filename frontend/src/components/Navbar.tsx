@@ -2,26 +2,27 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
+import { EASE_SWISS } from './SwissPrimitives';
 
-const LINKS = [
-  { name: 'Index', path: '/' },
-  { name: 'Work', path: '/projects' },
-  { name: 'Writing', path: '/blog' },
-];
+const PRIMARY_LINKS = [
+  { num: '01', name: 'INDEX', path: '/' },
+  { num: '02', name: 'WORK', path: '/projects' },
+  { num: '03', name: 'WRITING', path: '/blog' },
+] as const;
 
-function isActivePath(current: string, target: string) {
+function isActivePath(current: string, target: string): boolean {
   if (target === '/') return current === '/';
   return current === target || current.startsWith(`${target}/`);
 }
 
-function UserAvatar({
+function SquareAvatar({
   name,
   picture,
-  dark,
+  inverted = false,
 }: {
   name: string;
   picture?: string;
-  dark: boolean;
+  inverted?: boolean;
 }) {
   if (picture) {
     return (
@@ -29,7 +30,9 @@ function UserAvatar({
         src={picture}
         alt={name}
         referrerPolicy="no-referrer"
-        className="w-7 h-7 rounded-full object-cover border border-current/20 shrink-0"
+        className={`w-6 h-6 object-cover border shrink-0 ${
+          inverted ? 'border-bone/30' : 'border-ink/30'
+        }`}
       />
     );
   }
@@ -41,8 +44,10 @@ function UserAvatar({
     .toUpperCase();
   return (
     <span
-      className={`w-7 h-7 rounded-full grid place-items-center mono text-[10px] font-medium shrink-0 ${
-        dark ? 'bg-white/15 text-[#ece9df]' : 'bg-ink text-paper'
+      className={`w-6 h-6 grid place-items-center font-mono text-[10px] font-semibold shrink-0 border ${
+        inverted
+          ? 'bg-bone text-ink border-bone'
+          : 'bg-ink text-bone border-ink'
       }`}
     >
       {initials}
@@ -51,186 +56,272 @@ function UserAvatar({
 }
 
 export default function Navbar() {
-  const [open, setOpen] = useState(false);
   const location = useLocation();
+  const [menuPath, setMenuPath] = useState<string | null>(null);
   const { user, signOut } = useAuth();
-  const isAdminRoute = location.pathname.startsWith('/admin');
+
+  const menuOpen = menuPath === location.pathname;
+
+  const closeAll = () => {
+    setMenuPath(null);
+  };
 
   useEffect(() => {
-    if (!open) return;
+    if (!menuOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') {
+        setMenuPath(null);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open]);
-
-  const closeMenu = () => setOpen(false);
-
-  const navBg = isAdminRoute
-    ? 'bg-[#12110e]/90 border-white/12 text-[#ece9df]'
-    : 'bg-paper/85 border-rule text-ink';
-  const mutedCls = isAdminRoute ? 'text-[#a39d90]' : 'text-fog';
-  const activeCls = isAdminRoute ? 'text-[#7c8fff]' : 'text-cobalt';
-  const hoverCls = isAdminRoute ? 'hover:text-white' : 'hover:text-ink';
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuOpen]);
 
   return (
     <>
-      <nav
-        className={`fixed top-0 inset-x-0 z-50 backdrop-blur-md border-b transition-colors duration-300 ${navBg}`}
-      >
-        <div className="max-w-[1400px] mx-auto px-5 sm:px-6 md:px-10 h-16 flex items-center justify-between gap-4">
-          <Link
-            to="/"
-            onClick={closeMenu}
-            className="font-serif italic text-xl tracking-tight shrink-0"
-          >
-            Pankaj Karki
-          </Link>
-
-          <div className="hidden md:flex items-center gap-7 mono text-[11px] uppercase tracking-[.22em]">
-            {LINKS.map((l) => {
-              const active = isActivePath(location.pathname, l.path);
-              return (
-                <Link
-                  key={l.path}
-                  to={l.path}
-                  className={`py-2 transition-colors ${
-                    active ? activeCls : `${mutedCls} ${hoverCls}`
-                  }`}
-                >
-                  {l.name}
-                </Link>
-              );
-            })}
-
-            <span className={isAdminRoute ? 'text-white/15' : 'text-rule'}>|</span>
-
+      <header className="fixed top-0 inset-x-0 z-50 h-14 bg-bone border-b border-ink/15">
+        <nav
+          aria-label="Primary"
+          className="container-swiss h-full flex items-stretch justify-between gap-2"
+        >
+          {/* Left Wordmark */}
+          <div className="flex items-center gap-4 min-w-0">
             <Link
-              to="/admin"
-              className={`py-2 transition-colors ${
-                isAdminRoute ? activeCls : `${mutedCls} ${hoverCls}`
-              }`}
+              to="/"
+              onClick={closeAll}
+              data-cursor="INDEX"
+              className="inline-flex items-center gap-2 py-2 shrink-0 group"
             >
-              {user ? 'Studio' : 'Admin'}
+              <span className="font-display font-bold text-base sm:text-lg tracking-[-0.04em] text-ink">
+                PK
+              </span>
+              <span className="font-mono text-[11px] tracking-[0.14em] text-signal font-medium">
+                // 01
+              </span>
+              <span className="hidden sm:inline-block font-mono text-[10px] uppercase tracking-[0.18em] text-graphite border-l border-rule pl-2.5 group-hover:text-ink transition-colors">
+                Pankaj Karki
+              </span>
             </Link>
 
+            <span className="hidden xl:inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-ink/70 border-l border-rule pl-4">
+              <span className="w-1.5 h-1.5 bg-signal inline-block" aria-hidden />
+              <span>27.7172°N 85.3240°E</span>
+            </span>
+          </div>
+
+          {/* Desktop Masthead Navigation */}
+          <div className="hidden md:flex items-stretch">
+            <div className="flex items-stretch">
+              {PRIMARY_LINKS.map((item) => {
+                const active = isActivePath(location.pathname, item.path);
+                return (
+                  <Link
+                    key={item.path}
+                    to={item.path}
+                    data-cursor="OPEN"
+                    className={`relative px-4 lg:px-5 inline-flex items-center font-mono text-[11px] uppercase tracking-[0.18em] border-l border-rule transition-colors ${
+                      active
+                        ? 'text-ink font-semibold bg-sage-wash/75'
+                        : 'text-graphite hover:text-ink hover:bg-sage-wash/45'
+                    }`}
+                  >
+                    {active ? (
+                      <span className="inline-flex items-center gap-1">
+                        <span className="text-signal">[</span>
+                        <span>{item.name}</span>
+                        <span className="text-signal">]</span>
+                      </span>
+                    ) : (
+                      <span>{item.name}</span>
+                    )}
+                    {active && (
+                      <span
+                        aria-hidden
+                        className="absolute bottom-0 inset-x-0 h-[2px] bg-signal"
+                      />
+                    )}
+                  </Link>
+                );
+              })}
+            </div>
+
+            {/* Signed-in User Badge Only */}
             {user && (
-              <div
-                className={`flex items-center gap-2.5 pl-3 pr-2 py-1 rounded-full border ${
-                  isAdminRoute
-                    ? 'border-white/15 bg-white/[0.04]'
-                    : 'border-rule bg-black/[0.03]'
-                }`}
-              >
-                <UserAvatar
+              <div className="flex items-center gap-2.5 pl-4 border-l border-rule">
+                <SquareAvatar
                   name={user.name || user.email}
                   picture={user.picture}
-                  dark={isAdminRoute}
                 />
-                <span className="normal-case tracking-normal font-sans text-xs max-w-[130px] truncate">
+                <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-ink max-w-[110px] truncate">
                   {user.name || user.email}
                 </span>
                 <button
                   type="button"
                   onClick={signOut}
-                  className={`mono text-[10px] uppercase tracking-[.16em] px-2.5 py-1 rounded-full transition-colors ${
-                    isAdminRoute
-                      ? 'text-[#a39d90] hover:text-red-300 hover:bg-white/10'
-                      : 'text-fog hover:text-red-700 hover:bg-black/5'
-                  }`}
+                  aria-label="Sign out"
+                  data-cursor="EXIT"
+                  className="px-2.5 py-1.5 border border-ink bg-bone text-ink hover:bg-ink hover:text-bone font-mono text-[10px] uppercase tracking-[0.16em] transition-colors cursor-pointer"
                 >
-                  Out
+                  OUT
                 </button>
               </div>
             )}
           </div>
 
+          {/* Mobile Menu Trigger (44px+ touch target) */}
           <button
             type="button"
-            aria-label={open ? 'Close navigation menu' : 'Open navigation menu'}
-            aria-expanded={open}
-            onClick={() => setOpen((v) => !v)}
-            className="md:hidden min-h-[44px] min-w-[44px] px-3 -mr-2 flex items-center justify-center mono text-xs uppercase tracking-[.2em]"
+            aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-expanded={menuOpen}
+            onClick={() =>
+              setMenuPath((prev) =>
+                prev === location.pathname ? null : location.pathname
+              )
+            }
+            className="md:hidden min-h-[44px] px-3.5 -mr-4 sm:-mr-6 border-l border-rule inline-flex items-center justify-center font-mono text-[11px] uppercase tracking-[0.18em] text-ink hover:bg-ink hover:text-bone transition-colors cursor-pointer"
           >
-            {open ? 'Close' : 'Menu'}
+            <span className="text-signal mr-1">[</span>
+            <span>{menuOpen ? 'CLOSE' : 'MENU'}</span>
+            <span className="text-signal ml-1">]</span>
           </button>
-        </div>
-      </nav>
+        </nav>
+      </header>
 
+      {/* Full-Screen Carbon Ink Mobile Menu */}
       <AnimatePresence>
-        {open && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={closeMenu}
-              className="fixed inset-0 top-16 z-40 bg-black/40 backdrop-blur-[2px] md:hidden"
-            />
-            <motion.div
-              initial={{ opacity: 0, y: -12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={{ duration: 0.22 }}
-              className={`fixed inset-x-0 top-16 z-50 border-b shadow-xl md:hidden ${
-                isAdminRoute
-                  ? 'bg-[#161512] border-white/12 text-[#ece9df]'
-                  : 'bg-paper border-rule text-ink'
-              }`}
-            >
-              <div className="divide-y divide-current/10">
-                {[...LINKS, { name: user ? 'Studio' : 'Admin', path: '/admin' }].map(
-                  (l) => {
-                    const active = isActivePath(location.pathname, l.path);
-                    return (
-                      <Link
-                        key={l.path}
-                        to={l.path}
-                        onClick={closeMenu}
-                        className={`flex items-center justify-between px-6 min-h-[52px] mono text-xs uppercase tracking-[.24em] ${
-                          active ? activeCls : ''
-                        }`}
-                      >
-                        <span>{l.name}</span>
-                        {active && <span aria-hidden>●</span>}
-                      </Link>
-                    );
-                  }
-                )}
+        {menuOpen && (
+          <motion.aside
+            aria-label="Mobile navigation"
+            initial={{ opacity: 0, y: -12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.28, ease: EASE_SWISS }}
+            className="fixed inset-0 z-[55] bg-ink text-bone flex flex-col justify-between md:hidden overflow-y-auto"
+          >
+            {/* Top Bar */}
+            <div className="h-14 px-4 sm:px-6 border-b border-bone/15 flex items-center justify-between shrink-0">
+              <Link
+                to="/"
+                onClick={closeAll}
+                className="inline-flex items-center gap-2"
+              >
+                <span className="font-display font-bold text-base tracking-[-0.04em] text-bone">
+                  PK
+                </span>
+                <span className="font-mono text-[11px] tracking-[0.14em] text-emerald-sage">
+                  // 01
+                </span>
+              </Link>
+              <button
+                type="button"
+                aria-label="Close navigation menu"
+                onClick={() => setMenuPath(null)}
+                className="min-h-[44px] px-3.5 -mr-4 sm:-mr-6 border-l border-bone/15 inline-flex items-center font-mono text-[11px] uppercase tracking-[0.18em] text-bone hover:text-emerald-sage cursor-pointer"
+              >
+                <span className="text-emerald-sage mr-1">[</span>
+                <span>CLOSE</span>
+                <span className="text-emerald-sage ml-1">]</span>
+              </button>
+            </div>
 
-                {user && (
-                  <div className="px-6 py-4 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <UserAvatar
-                        name={user.name || user.email}
-                        picture={user.picture}
-                        dark={isAdminRoute}
-                      />
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium truncate">
-                          {user.name || 'Signed in'}
-                        </p>
-                        <p className={`text-xs truncate ${mutedCls}`}>
-                          {user.email}
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        signOut();
-                        closeMenu();
+            {/* Monumental Typographic Route Index */}
+            <div className="flex-1 flex flex-col justify-center px-4 sm:px-6 py-8">
+              <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-bone/45 mb-4">
+                [ DIRECTORY // NAVIGATION ]
+              </p>
+              <div className="border-t border-bone/15">
+                {PRIMARY_LINKS.map((item, idx) => {
+                  const active = isActivePath(location.pathname, item.path);
+                  return (
+                    <motion.div
+                      key={item.path}
+                      initial={{ opacity: 0, x: -12 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{
+                        delay: idx * 0.045,
+                        duration: 0.28,
+                        ease: EASE_SWISS,
                       }}
-                      className="min-h-[40px] px-4 rounded-full border border-current/20 mono text-[10px] uppercase tracking-[.2em] shrink-0"
+                      className="border-b border-bone/15"
                     >
-                      Sign out
-                    </button>
-                  </div>
-                )}
+                      <Link
+                        to={item.path}
+                        onClick={closeAll}
+                        className="min-h-[68px] py-3 flex items-baseline justify-between gap-4 group"
+                      >
+                        <span className="flex items-baseline gap-4 min-w-0">
+                          <span
+                            className={`font-mono text-xs tracking-[0.14em] ${
+                              active ? 'text-emerald-sage' : 'text-bone/45'
+                            }`}
+                          >
+                            {item.num}
+                          </span>
+                          <span
+                            className={`font-display font-bold text-4xl tracking-[-0.04em] leading-none transition-colors ${
+                              active
+                                ? 'text-emerald-sage'
+                                : 'text-bone group-hover:text-emerald-sage'
+                            }`}
+                          >
+                            {item.name}
+                          </span>
+                        </span>
+                        <span className="font-mono text-xs text-bone/55 shrink-0">
+                          {active ? '[ ACTIVE ]' : '↗'}
+                        </span>
+                      </Link>
+                    </motion.div>
+                  );
+                })}
               </div>
-            </motion.div>
-          </>
+            </div>
+
+            {/* Bottom Colophon & Auth Strip */}
+            <div className="px-4 sm:px-6 py-5 border-t border-bone/15 space-y-4 shrink-0">
+              {user && (
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <SquareAvatar
+                      name={user.name || user.email}
+                      picture={user.picture}
+                      inverted
+                    />
+                    <div className="min-w-0">
+                      <p className="font-mono text-xs uppercase tracking-[0.1em] text-bone truncate">
+                        {user.name || 'Signed in'}
+                      </p>
+                      <p className="font-mono text-[10px] text-bone/55 truncate">
+                        {user.email}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      signOut();
+                      closeAll();
+                    }}
+                    className="min-h-[44px] px-4 border border-bone/35 font-mono text-[10px] uppercase tracking-[0.18em] text-bone hover:border-signal hover:text-signal shrink-0 cursor-pointer"
+                  >
+                    [ SIGN OUT ]
+                  </button>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.18em] text-bone/50">
+                <span>27.7172° N · 85.3240° E</span>
+                <a
+                  href="mailto:pankajkarki805@gmail.com"
+                  className="text-bone hover:text-signal"
+                >
+                  PANKAJKARKI805@GMAIL.COM
+                </a>
+              </div>
+            </div>
+          </motion.aside>
         )}
       </AnimatePresence>
     </>
