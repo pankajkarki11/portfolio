@@ -1,0 +1,30 @@
+# Git & IDE
+.git
+.gitignore
+.vscode
+.idea
+
+# Dependencies & build outputs
+node_modules
+frontend/node_modules
+frontend/dist
+dist
+
+# Environment & secrets
+.env
+*.env
+backend/.env
+frontend/.env
+frontend/.env.local
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
+
+# Docs & non-runtime configs
+README.md
+DEPLOYMENT_GUIDE.md
+IMPLEMENTATION_PLAN.md
+render.yaml
+package-lock.json

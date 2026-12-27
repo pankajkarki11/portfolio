@@ -1,149 +1,165 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"portfolio-api/models"
+	"portfolio-api/store"
 )
 
 type ProjectInput struct {
 	Title       string   `json:"title" binding:"required"`
 	Description string   `json:"description" binding:"required"`
 	Category    string   `json:"category" binding:"required"`
+	Year        string   `json:"year"`
 	TechStack   []string `json:"techStack"`
 	Image       string   `json:"image"`
 	Link        string   `json:"link"`
 	Github      string   `json:"github"`
-	Featured   bool      `json:"featured"`
+	Featured    bool     `json:"featured"`
 }
 
-func GetProjects(c *gin.Context) {
-	if models.DB != nil {
-		var projects []models.Project
-		models.DB.Order("created_at DESC").Find(&projects)
-		c.JSON(http.StatusOK, projects)
+func (h *Handler) GetProjects(c *gin.Context) {
+	projects, err := h.Store.ListProjects(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch projects"})
 		return
 	}
-	c.JSON(http.StatusOK, mockProjects)
+
+	category := strings.TrimSpace(c.Query("category"))
+	featuredParam := strings.TrimSpace(c.Query("featured"))
+	if category != "" || featuredParam != "" {
+		filtered := make([]models.Project, 0, len(projects))
+		for _, p := range projects {
+			if category != "" && !strings.EqualFold(p.Category, category) {
+				continue
+			}
+			if featuredParam == "true" && !p.Featured {
+				continue
+			}
+			filtered = append(filtered, p)
+		}
+		projects = filtered
+	}
+
+	c.JSON(http.StatusOK, projects)
 }
 
-func GetProject(c *gin.Context) {
-	id, _ := strconv.Atoi(c.Param("id"))
-	if models.DB != nil {
-		var project models.Project
-		if err := models.DB.First(&project, id).Error; err != nil {
+func (h *Handler) GetProject(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	if id == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Project ID is required"})
+		return
+	}
+
+	project, err := h.Store.GetProject(c.Request.Context(), id)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Project not found"})
 			return
 		}
-		c.JSON(http.StatusOK, project)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch project"})
 		return
 	}
-	for _, p := range mockProjects {
-		if uint(id) == p.ID {
-			c.JSON(http.StatusOK, p)
-			return
-		}
-	}
-	c.JSON(http.StatusNotFound, gin.H{"error": "Project not found"})
+	c.JSON(http.StatusOK, project)
 }
 
-func CreateProject(c *gin.Context) {
+func (h *Handler) CreateProject(c *gin.Context) {
 	var input ProjectInput
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	project := models.Project{
-		Title:       input.Title,
-		Description: input.Description,
-		Category:    input.Category,
-		TechStack:   input.TechStack,
-		Image:       input.Image,
-		Link:        input.Link,
-		Github:      input.Github,
+	year := strings.TrimSpace(input.Year)
+	if year == "" {
+		year = strconv.Itoa(time.Now().UTC().Year())
+	}
+
+	tech := input.TechStack
+	if tech == nil {
+		tech = []string{}
+	}
+
+	project := &models.Project{
+		Title:       strings.TrimSpace(input.Title),
+		Description: strings.TrimSpace(input.Description),
+		Category:    strings.TrimSpace(input.Category),
+		Year:        year,
+		TechStack:   tech,
+		Image:       strings.TrimSpace(input.Image),
+		Link:        strings.TrimSpace(input.Link),
+		Github:      strings.TrimSpace(input.Github),
 		Featured:    input.Featured,
 	}
 
-	if models.DB != nil {
-		if err := models.DB.Create(&project).Error; err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create project"})
-			return
-		}
-		c.JSON(http.StatusCreated, project)
+	if err := h.Store.CreateProject(c.Request.Context(), project); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create project"})
 		return
 	}
-
-	mockProjects = append(mockProjects, project)
 	c.JSON(http.StatusCreated, project)
 }
 
-func UpdateProject(c *gin.Context) {
-	id, _ := strconv.Atoi(c.Param("id"))
-	
+func (h *Handler) UpdateProject(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	if id == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Project ID is required"})
+		return
+	}
+
 	var input ProjectInput
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	if models.DB != nil {
-		var project models.Project
-		if err := models.DB.First(&project, id).Error; err != nil {
+	tech := input.TechStack
+	if tech == nil {
+		tech = []string{}
+	}
+
+	updated, err := h.Store.UpdateProject(c.Request.Context(), id, &models.Project{
+		Title:       strings.TrimSpace(input.Title),
+		Description: strings.TrimSpace(input.Description),
+		Category:    strings.TrimSpace(input.Category),
+		Year:        strings.TrimSpace(input.Year),
+		TechStack:   tech,
+		Image:       strings.TrimSpace(input.Image),
+		Link:        strings.TrimSpace(input.Link),
+		Github:      strings.TrimSpace(input.Github),
+		Featured:    input.Featured,
+	})
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Project not found"})
 			return
 		}
-		project.Title = input.Title
-		project.Description = input.Description
-		project.Category = input.Category
-		project.TechStack = input.TechStack
-		project.Image = input.Image
-		project.Link = input.Link
-		project.Github = input.Github
-		project.Featured = input.Featured
-		models.DB.Save(&project)
-		c.JSON(http.StatusOK, project)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update project"})
 		return
 	}
-
-	for i, p := range mockProjects {
-		if uint(id) == p.ID {
-			mockProjects[i].Title = input.Title
-			mockProjects[i].Description = input.Description
-			mockProjects[i].Category = input.Category
-			mockProjects[i].TechStack = input.TechStack
-			mockProjects[i].Image = input.Image
-			mockProjects[i].Link = input.Link
-			mockProjects[i].Github = input.Github
-			mockProjects[i].Featured = input.Featured
-			c.JSON(http.StatusOK, mockProjects[i])
-			return
-		}
-	}
-	c.JSON(http.StatusNotFound, gin.H{"error": "Project not found"})
+	c.JSON(http.StatusOK, updated)
 }
 
-func DeleteProject(c *gin.Context) {
-	id, _ := strconv.Atoi(c.Param("id"))
-	
-	if models.DB != nil {
-		if err := models.DB.Delete(&models.Project{}, id).Error; err != nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Project not found"})
-			return
-		}
-		c.JSON(http.StatusOK, gin.H{"message": "Project deleted"})
+func (h *Handler) DeleteProject(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	if id == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Project ID is required"})
 		return
 	}
 
-	for i, p := range mockProjects {
-		if uint(id) == p.ID {
-			mockProjects = append(mockProjects[:i], mockProjects[i+1:]...)
-			c.JSON(http.StatusOK, gin.H{"message": "Project deleted"})
+	if err := h.Store.DeleteProject(c.Request.Context(), id); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Project not found"})
 			return
 		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete project"})
+		return
 	}
-	c.JSON(http.StatusNotFound, gin.H{"error": "Project not found"})
+	c.JSON(http.StatusOK, gin.H{"message": "Project deleted", "id": id})
 }

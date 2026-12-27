@@ -1,0 +1,159 @@
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,300..700&family=Archivo:wght@400;500;600;700&family=Spline+Sans+Mono:wght@400;500&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --color-paper: #efece4;
+  --color-surface: #f7f5ef;
+  --color-ink: #14120e;
+  --color-fog: #645f53;
+  --color-rule: rgba(20, 18, 14, 0.14);
+  --color-cobalt: #2b3cff;
+  --color-cobalt-light: #5b74ff;
+  --font-serif: 'Fraunces', Georgia, serif;
+  --font-sans: 'Archivo', system-ui, -apple-system, sans-serif;
+  --font-mono: 'Spline Sans Mono', ui-monospace, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  background: var(--color-paper);
+  overflow-x: clip;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  background: var(--color-paper);
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+.font-serif {
+  font-family: var(--font-serif);
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+::selection {
+  background: var(--color-cobalt);
+  color: var(--color-paper);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+}
+::-webkit-scrollbar-track {
+  background: var(--color-paper);
+}
+::-webkit-scrollbar-thumb {
+  background: #c4bfae;
+  border: 3px solid var(--color-paper);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-cobalt);
+}
+
+.rule-t {
+  border-top: 1px solid var(--color-rule);
+}
+.rule-b {
+  border-bottom: 1px solid var(--color-rule);
+}
+.rule-l {
+  border-left: 1px solid var(--color-rule);
+}
+
+/* Underline slide */
+.uslide {
+  position: relative;
+  display: inline-block;
+}
+.uslide::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: -2px;
+  height: 1px;
+  width: 100%;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: right;
+  transition: transform 0.45s cubic-bezier(0.77, 0, 0.18, 1);
+}
+.uslide:hover::after {
+  transform: scaleX(1);
+  transform-origin: left;
+}
+
+.imgbox {
+  overflow: hidden;
+  position: relative;
+  background: #e5e1d7;
+}
+
+.line-clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.prose p {
+  margin-bottom: 1.25em;
+  line-height: 1.85;
+}
+.prose h2 {
+  font-family: var(--font-serif);
+  margin-top: 1.8em;
+  margin-bottom: 0.6em;
+}
+
+@keyframes ticker {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-ticker {
+  animation: ticker 32s linear infinite;
+}
+.animate-ticker:hover {
+  animation-play-state: paused;
+}
+
+/* ============ Dark mode (admin studio) ============ */
+.dark-scope {
+  background: #12110e;
+  color: #ece9df;
+}
+.dark-scope ::selection {
+  background: #5b74ff;
+  color: #f5f3ee;
+}
+.dark-scope .rule-t,
+.dark-scope .rule-b,
+.dark-scope .rule-l {
+  border-color: rgba(236, 233, 223, 0.14);
+}
+.dark-scope input,
+.dark-scope textarea,
+.dark-scope select {
+  color: #ece9df;
+  border-color: rgba(236, 233, 223, 0.18);
+}
+.dark-scope input::placeholder,
+.dark-scope textarea::placeholder {
+  color: rgba(236, 233, 223, 0.38);
+}
+.dark-scope select option {
+  background: #1a1915;
+  color: #ece9df;
+}

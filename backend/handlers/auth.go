@@ -1,51 +1,121 @@
 package handlers
 
 import (
+	"log"
 	"net/http"
-	"os"
-	"time"
+	"strings"
 
 	"github.com/gin-gonic/gin"
-	"github.com/golang-jwt/jwt/v5"
+
+	"portfolio-api/middleware"
+	"portfolio-api/models"
 )
 
-type LoginInput struct {
-	Email    string `json:"email" binding:"required,email"`
-	Password string `json:"password" binding:"required"`
+// GoogleAuthInput accepts either "idToken" or "credential" from Google Identity Services.
+type GoogleAuthInput struct {
+	IDToken    string `json:"idToken"`
+	Credential string `json:"credential"`
 }
 
-func Login(c *gin.Context) {
-	var input LoginInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Please provide email and password"})
-		return
-	}
-
-	expectedEmail := "pankajkarki805@gmail.com"
-	expectedPassword := "123456789"
-
-	if input.Email == expectedEmail && input.Password == expectedPassword {
-		token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-			"user_id":  1,
-			"email":   expectedEmail,
-			"role":    "admin",
-			"exp":     time.Now().Add(time.Hour * 24 * 7).Unix(),
-		})
-
-		tokenString, _ := token.SignedString([]byte(os.Getenv("JWT_SECRET")))
-
-		c.JSON(http.StatusOK, gin.H{
-			"success": true,
-			"token":   tokenString,
-			"admin": gin.H{
-				"id":    1,
-				"email": expectedEmail,
-			},
-		})
-		return
-	}
-
-	c.JSON(http.StatusUnauthorized, gin.H{
-		"error": "Invalid email or password. Use: pankajkarki805@gmail.com / 123456789",
+// GetConfig exposes public runtime configuration to the SPA (e.g. Google OAuth Client ID).
+func (h *Handler) GetConfig(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{
+		"googleClientId": h.GoogleClientID,
+		"authConfigured": h.GoogleClientID != "",
 	})
+}
+
+// GoogleLogin verifies a Google Identity Services ID token and issues a session JWT.
+func (h *Handler) GoogleLogin(c *gin.Context) {
+	if h.GoogleClientID == "" {
+		c.JSON(http.StatusServiceUnavailable, gin.H{
+			"error": "Google Sign-In is not configured on the server (set GOOGLE_CLIENT_ID)",
+		})
+		return
+	}
+
+	var input GoogleAuthInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request payload"})
+		return
+	}
+
+	rawToken := strings.TrimSpace(input.IDToken)
+	if rawToken == "" {
+		rawToken = strings.TrimSpace(input.Credential)
+	}
+	if rawToken == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "idToken is required"})
+		return
+	}
+
+	verifier := h.VerifyIDToken
+	if verifier == nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Token verifier unavailable"})
+		return
+	}
+
+	payload, err := verifier(c.Request.Context(), rawToken, h.GoogleClientID)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid Google ID token"})
+		return
+	}
+
+	emailVerified, _ := payload.Claims["email_verified"].(bool)
+	email, _ := payload.Claims["email"].(string)
+	email = strings.ToLower(strings.TrimSpace(email))
+	if !emailVerified || email == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Google account email must be verified"})
+		return
+	}
+
+	name, _ := payload.Claims["name"].(string)
+	picture, _ := payload.Claims["picture"].(string)
+
+	var isAdmin bool
+	if len(h.AdminEmails) > 0 {
+		isAdmin = h.AdminEmails[email]
+	} else {
+		var err error
+		isAdmin, err = h.Store.EnsureOrCheckAdmin(c.Request.Context(), email)
+		if err != nil {
+			log.Printf("ERROR: EnsureOrCheckAdmin failed: %v", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to verify admin permissions"})
+			return
+		}
+	}
+
+	user := &models.User{
+		Sub:     payload.Subject,
+		Email:   email,
+		Name:    name,
+		Picture: picture,
+		IsAdmin: isAdmin,
+	}
+
+	if err := h.Store.UpsertUser(c.Request.Context(), user); err != nil {
+		log.Printf("WARN: UpsertUser failed for %s: %v", email, err)
+	}
+
+	tokenString, err := middleware.SignSessionToken(user)
+	if err != nil {
+		log.Printf("ERROR: SignSessionToken failed: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to issue session token"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"token": tokenString,
+		"user":  user,
+	})
+}
+
+// GetMe returns the currently authenticated user from the session JWT.
+func (h *Handler) GetMe(c *gin.Context) {
+	user, ok := middleware.GetUser(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Not authenticated"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"user": user})
 }

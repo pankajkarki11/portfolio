@@ -1,190 +1,226 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
+	"portfolio-api/middleware"
 	"portfolio-api/models"
+	"portfolio-api/store"
 )
 
 type BlogInput struct {
-	Title    string  `json:"title" binding:"required"`
-	Excerpt string  `json:"excerpt" binding:"required"`
-	Content string  `json:"content" binding:"required"`
-	Category string  `json:"category"`
-	Image   string  `json:"image"`
-	Slug    string  `json:"slug"`
+	Title     string `json:"title" binding:"required"`
+	Excerpt   string `json:"excerpt" binding:"required"`
+	Content   string `json:"content" binding:"required"`
+	Category  string `json:"category"`
+	Image     string `json:"image"`
+	Author    string `json:"author"`
+	Slug      string `json:"slug"`
+	Published *bool  `json:"published"`
 }
 
-func GetBlogs(c *gin.Context) {
-	if models.DB != nil {
-		var blogs []models.Blog
-		models.DB.Order("created_at DESC").Find(&blogs)
-		c.JSON(http.StatusOK, blogs)
+func (h *Handler) GetBlogs(c *gin.Context) {
+	blogs, err := h.Store.ListBlogs(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch blogs"})
 		return
 	}
-	c.JSON(http.StatusOK, mockblogs)
+
+	category := strings.TrimSpace(c.Query("category"))
+	if category != "" {
+		filtered := make([]models.Blog, 0, len(blogs))
+		for _, b := range blogs {
+			if strings.EqualFold(b.Category, category) {
+				filtered = append(filtered, b)
+			}
+		}
+		blogs = filtered
+	}
+
+	c.JSON(http.StatusOK, blogs)
 }
 
-func GetBlog(c *gin.Context) {
-	id, _ := strconv.Atoi(c.Param("id"))
-	
-	if models.DB != nil {
-		var blog models.Blog
-		if err := models.DB.First(&blog, id).Error; err != nil {
+func (h *Handler) GetBlog(c *gin.Context) {
+	idOrSlug := strings.TrimSpace(c.Param("id"))
+	if idOrSlug == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Blog ID is required"})
+		return
+	}
+
+	blog, err := h.Store.GetBlog(c.Request.Context(), idOrSlug)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Blog not found"})
 			return
 		}
-		words := len(strings.Fields(blog.Content))
-		readTime := (words / 200) + 1
-		c.JSON(http.StatusOK, gin.H{
-			"id":        blog.ID,
-			"title":     blog.Title,
-			"excerpt":   blog.Excerpt,
-			"content":   blog.Content,
-			"category":  blog.Category,
-			"image":     blog.Image,
-			"author":    blog.Author,
-			"date":      blog.CreatedAt.Format("Jan 2, 2006"),
-			"readTime":  fmt.Sprintf("%d min read", readTime),
-		})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch blog"})
 		return
 	}
-	
-	for _, b := range mockblogs {
-		if uint(id) == b.ID {
-			words := len(strings.Fields(b.Content))
-			readTime := (words / 200) + 1
-			c.JSON(http.StatusOK, gin.H{
-				"id":        b.ID,
-				"title":     b.Title,
-				"excerpt":   b.Excerpt,
-				"content":   b.Content,
-				"category":  b.Category,
-				"image":     b.Image,
-				"author":    b.Author,
-				"date":      b.CreatedAt.Format("Jan 2, 2006"),
-				"readTime":  fmt.Sprintf("%d min read", readTime),
-			})
-			return
-		}
-	}
-	c.JSON(http.StatusNotFound, gin.H{"error": "Blog not found"})
+	c.JSON(http.StatusOK, blog)
 }
 
-func CreateBlog(c *gin.Context) {
+func (h *Handler) CreateBlog(c *gin.Context) {
 	var input BlogInput
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	blog := models.Blog{
-		Title:    input.Title,
-		Excerpt: input.Excerpt,
-		Content: input.Content,
-		Category: input.Category,
-		Image:   input.Image,
-		Author:  "Admin",
-		Slug:    input.Slug,
-	}
-
-	if blog.Slug == "" {
-		blog.Slug = strings.ToLower(strings.ReplaceAll(blog.Title, " ", "-"))
-	}
-
-	if models.DB != nil {
-		if err := models.DB.Create(&blog).Error; err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create blog"})
-			return
+	author := strings.TrimSpace(input.Author)
+	if author == "" {
+		if user, ok := middleware.GetUser(c); ok && user.Name != "" {
+			author = user.Name
+		} else {
+			author = "Admin"
 		}
-		c.JSON(http.StatusCreated, blog)
+	}
+
+	published := true
+	if input.Published != nil {
+		published = *input.Published
+	}
+
+	slug := strings.TrimSpace(input.Slug)
+	if slug == "" {
+		slug = models.Slugify(input.Title)
+	}
+
+	blog := &models.Blog{
+		Title:     strings.TrimSpace(input.Title),
+		Excerpt:   strings.TrimSpace(input.Excerpt),
+		Content:   strings.TrimSpace(input.Content),
+		Category:  strings.TrimSpace(input.Category),
+		Image:     strings.TrimSpace(input.Image),
+		Author:    author,
+		Slug:      slug,
+		Published: published,
+	}
+
+	if err := h.Store.CreateBlog(c.Request.Context(), blog); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create blog"})
 		return
 	}
-
-	blog.ID = uint(len(mockblogs) + 1)
-	mockblogs = append(mockblogs, blog)
 	c.JSON(http.StatusCreated, blog)
 }
 
-func UpdateBlog(c *gin.Context) {
-	id, _ := strconv.Atoi(c.Param("id"))
-	
+func (h *Handler) UpdateBlog(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	if id == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Blog ID is required"})
+		return
+	}
+
 	var input BlogInput
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	if models.DB != nil {
-		var blog models.Blog
-		if err := models.DB.First(&blog, id).Error; err != nil {
+	existing, err := h.Store.GetBlog(c.Request.Context(), id)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Blog not found"})
 			return
 		}
-		blog.Title = input.Title
-		blog.Excerpt = input.Excerpt
-		blog.Content = input.Content
-		blog.Category = input.Category
-		blog.Image = input.Image
-		blog.Slug = input.Slug
-		models.DB.Save(&blog)
-		c.JSON(http.StatusOK, blog)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch blog"})
 		return
 	}
 
-	for i, b := range mockblogs {
-		if uint(id) == b.ID {
-			mockblogs[i].Title = input.Title
-			mockblogs[i].Excerpt = input.Excerpt
-			mockblogs[i].Content = input.Content
-			mockblogs[i].Category = input.Category
-			mockblogs[i].Image = input.Image
-			mockblogs[i].Slug = input.Slug
-			c.JSON(http.StatusOK, mockblogs[i])
-			return
-		}
+	published := existing.Published
+	if input.Published != nil {
+		published = *input.Published
 	}
-	c.JSON(http.StatusNotFound, gin.H{"error": "Blog not found"})
-}
 
-func DeleteBlog(c *gin.Context) {
-	id, _ := strconv.Atoi(c.Param("id"))
-	
-	if models.DB != nil {
-		if err := models.DB.Delete(&models.Blog{}, id).Error; err != nil {
+	updated, err := h.Store.UpdateBlog(c.Request.Context(), existing.ID, &models.Blog{
+		Title:     strings.TrimSpace(input.Title),
+		Excerpt:   strings.TrimSpace(input.Excerpt),
+		Content:   strings.TrimSpace(input.Content),
+		Category:  strings.TrimSpace(input.Category),
+		Image:     strings.TrimSpace(input.Image),
+		Author:    strings.TrimSpace(input.Author),
+		Slug:      strings.TrimSpace(input.Slug),
+		Published: published,
+	})
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Blog not found"})
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"message": "Blog deleted"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update blog"})
+		return
+	}
+	c.JSON(http.StatusOK, updated)
+}
+
+func (h *Handler) DeleteBlog(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	if id == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Blog ID is required"})
 		return
 	}
 
-	for i, b := range mockblogs {
-		if uint(id) == b.ID {
-			mockblogs = append(mockblogs[:i], mockblogs[i+1:]...)
-			c.JSON(http.StatusOK, gin.H{"message": "Blog deleted"})
+	if err := h.Store.DeleteBlog(c.Request.Context(), id); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Blog not found"})
 			return
 		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete blog"})
+		return
 	}
-	c.JSON(http.StatusNotFound, gin.H{"error": "Blog not found"})
+	c.JSON(http.StatusOK, gin.H{"message": "Blog deleted", "id": id})
 }
 
-func Upload(c *gin.Context) {
+var (
+	safeFilenameRe = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
+	allowedExts    = map[string]bool{
+		".jpg":  true,
+		".jpeg": true,
+		".png":  true,
+		".gif":  true,
+		".webp": true,
+		".svg":  true,
+	}
+)
+
+const maxUploadBytes = 5 << 20 // 5 MB
+
+func (h *Handler) Upload(c *gin.Context) {
 	file, err := c.FormFile("file")
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "File required"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "File is required"})
+		return
+	}
+	if file.Size > maxUploadBytes {
+		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "File exceeds 5MB limit"})
 		return
 	}
 
-	filename := fmt.Sprintf("%d-%s", time.Now().Unix(), file.Filename)
+	base := filepath.Base(file.Filename)
+	ext := strings.ToLower(filepath.Ext(base))
+	if !allowedExts[ext] {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Unsupported file type (allowed: jpg, jpeg, png, gif, webp, svg)"})
+		return
+	}
 
-	if err := c.SaveUploadedFile(file, "uploads/"+filename); err != nil {
+	cleanName := safeFilenameRe.ReplaceAllString(base, "-")
+	filename := fmt.Sprintf("%d-%s", time.Now().Unix(), cleanName)
+
+	if err := os.MkdirAll(h.UploadDir, 0o755); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to prepare upload directory"})
+		return
+	}
+
+	dst := filepath.Join(h.UploadDir, filename)
+	if err := c.SaveUploadedFile(file, dst); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save file"})
 		return
 	}
@@ -195,20 +231,15 @@ func Upload(c *gin.Context) {
 	})
 }
 
-func GetStats(c *gin.Context) {
-	var projectCount int64
-	var blogCount int64
-	
-	if models.DB != nil {
-		models.DB.Model(&models.Project{}).Count(&projectCount)
-		models.DB.Model(&models.Blog{}).Count(&blogCount)
-	} else {
-		projectCount = int64(len(mockProjects))
-		blogCount = int64(len(mockblogs))
+func (h *Handler) GetStats(c *gin.Context) {
+	projectCount, blogCount, err := h.Store.CountStats(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch stats"})
+		return
 	}
-	
 	c.JSON(http.StatusOK, gin.H{
 		"projects": projectCount,
 		"blogs":    blogCount,
+		"storage":  h.Store.Mode(),
 	})
 }
